@@ -41,7 +41,7 @@ import OneSignal from "@onesignal/node-onesignal";
 import FormData from "form-data";
 import multer from "multer";
 
-const upload = multer({
+const memoryUpload = multer({
   storage: multer.memoryStorage()
 });
 import archiver from 'archiver';
@@ -2617,6 +2617,8 @@ async function checkDeepAI(imagePath) {
 
 }
 
+} // closes checkDeepAI
+
 async function runAllModerationChecks(imagePath, userId) {
   const checks = [];
 
@@ -4328,7 +4330,7 @@ app.get('/api/videos/recommended', async (req, res) => {
 // ==========================================
 
 // --- Multer Configs (add near your other multer setups) ---
-const musicStorage = multer.memoryStorage();
+
 
 const shortsStorage = multer.memoryStorage();
 const shortsUpload = multer({
@@ -4342,7 +4344,7 @@ const shortsUpload = multer({
   },
 });
 
-// --- Auth Middleware (reuse or app.post("/api/uploadv", authenticateToken, async (req, res) => {
+app.post("/api/uploadv", authenticateToken, async (req, res) => {
   const userId = req.userId;
 
   const {
@@ -4971,12 +4973,7 @@ const shortsUpload = multer({
         "Failed to save video. Please try again.",
     });
   }
-};
-
-
-
-
-
+});
 
 app.post("/api/chats/dm", authenticateToken, async (req, res) => {
   try {
@@ -5164,126 +5161,6 @@ app.get("/api/uploadv", authenticateToken, async (req, res) => {
     res.status(500).json({
 
       error: "Failed to generate upload URL",
-
-    });
-
-  }
-
-});
-
-// POST /api/uploadv
-
-// Saves metadata after files have already been uploaded to S3
-
-app.post("/api/uploadv", authenticateToken, async (req, res) => {
-
-  try {
-
-    const {
-
-      title,
-
-      description,
-
-      
-
-      s3Key,
-
-      fileUrl,
-
-      thumbnailKey,
-
-      thumbnailUrl,
-
-      isShort,
-
-      isPublic,
-
-      ageRestriction,
-
-    } = req.body;
-
-    if (!title?.trim()) {
-
-      return res.status(400).json({
-
-        error: "Title is required",
-
-      });
-
-    }
-
-    if (!fileUrl || !s3Key) {
-
-      return res.status(400).json({
-
-        error: "Video URL is required",
-
-      });
-
-    }
-
-    const videoId = uuidv4();
-
-    const { rows } = await pool.query(
-`
-INSERT INTO videos (
- id,
- user_id,
- title,
- description,
- video_url,
- thumbnail_url,
- 
- is_short,
- is_public,
- age_restriction,
- status,
- created_at
-)
-VALUES (
- $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'processing',NOW()
-)
-RETURNING *
-`,
-[
- videoId,
- req.userId,
- title.trim(),
- description?.trim() || "",
- fileUrl,
- thumbnailUrl || null,
- 
- JSON.stringify(tags),
- !!isShort,
- isPublic !== false,
- ageRestriction || "none"
-]
-);
-
-    io.to(`user-${req.userId}`).emit("video-upload-complete", {
-
-      videoId,
-
-      status: "processing",
-
-    });
-
-    res.status(201).json({
-
-      success: true,
-
-      video: rows[0],
-
-    });
-
-  } catch (err) {
-
-    console.error("Save video error:", err);
-
-    res.status(500).json({
-
-      error: "Failed to save video",
 
     });
 
@@ -7924,7 +7801,7 @@ app.post(
         return res.json({
           id: existingChat.id,
           chatId: existingChat.id,
-          type: "private",
+          type: finalRequestStatus === "pending" ? "request" : "chat",
 
           requestStatus:
             finalRequestStatus,
@@ -8097,7 +7974,7 @@ app.post(
       return res.status(201).json({
         id: chatId,
         chatId,
-        type: "private",
+        type: requestStatus === "pending" ? "request" : "chat",
 
         requestStatus,
 
