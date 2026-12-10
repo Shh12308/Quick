@@ -11073,7 +11073,9 @@ app.get("/api/music", async (req, res) => {
 });
 
 // GET /api/music/:id - Single Track (FIXED)
-app.get("/api/music/:id", async (req, res) => {
+app.get("/api/music/:id", async (req, res, next) => {
+  if (!/^\d+$/.test(req.params.id)) return next();
+
   try {
     const { rows } = await pool.query(
       "SELECT * FROM music WHERE id = $1",
