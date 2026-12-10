@@ -5925,7 +5925,9 @@ app.get(
   }
 );
 
-app.get("/api/users/:username", async (req, res) => {
+app.get("/api/users/:username", async (req, res, next) => {
+  if (req.params.username === "me") return next();
+
   try {
     const { username } = req.params;
     const viewerId = req.user?.id || null;
