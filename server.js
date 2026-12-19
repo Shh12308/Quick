@@ -13026,27 +13026,46 @@ app.post('/api/users/:userId/follow', authenticateToken, async (req, res) => {
 });
 
 // Unfollow a user
-app.delete('/api/users/:userId/follow', authenticateToken, async (req, res) => {
+// Remove someone from my followers
+app.delete('/api/users/:userId/follower', authenticateToken, async (req, res) => {
   try {
-    const targetUserId = parseInt(req.params.userId);
+    const followerId = parseInt(req.params.userId);
     const currentUserId = req.user.id;
-    
-    await pool.query(
-      "DELETE FROM follows WHERE follower_id = $1 AND following_id = $2",
-      [currentUserId, targetUserId]
+
+    if (!Number.isInteger(followerId) || followerId <= 0) {
+      return res.status(400).json({ error: "Invalid user ID" });
+    }
+
+    if (followerId === currentUserId) {
+      return res.status(400).json({ error: "You cannot remove yourself" });
+    }
+
+    const result = await pool.query(
+      `DELETE FROM follows
+       WHERE follower_id = $1 AND following_id = $2
+       RETURNING id`,
+      [followerId, currentUserId]
     );
-    
-    // Update follower counts
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Follower relationship not found" });
+    }
+
+    // The removed follower now follows one fewer person.
     await pool.query(
-      "UPDATE users SET total_follows = COALESCE((SELECT COUNT(*) FROM follows WHERE following_id = id), 0) WHERE id = $1",
-      [targetUserId]
+      `UPDATE users
+       SET total_follows = (
+         SELECT COUNT(*) FROM follows WHERE follower_id = $1
+       )
+       WHERE id = $1`,
+      [followerId]
     );
-    
-    res.json({ success: true, following: false });
-    
+
+    res.json({ success: true, removed: true });
+
   } catch (err) {
-    console.error("Unfollow error:", err);
-    res.status(500).json({ error: "Failed to unfollow user" });
+    console.error("Remove follower error:", err);
+    res.status(500).json({ error: "Failed to remove follower" });
   }
 });
 
@@ -13148,15 +13167,6 @@ app.get('/api/users/:userId/following', authenticateToken, async (req, res) => {
     res.status(500).json({ error: "Failed to get following" });
   }
 });
-
-// ==========================================
-// CHAT CREATION ENDPOINT
-// ==========================================
-
-
-// ============================================================
-// VIDEO 3-DOT MENU ENDPOINTS
-// ============================================================
 
 // ------------------------------------------------------------
 // POST /api/videos/:id/hide
