@@ -4,20 +4,13 @@ import argon2 from "argon2";
 import jwt from "jsonwebtoken";
 import os from "os";
 import crypto from "crypto";
-
 import passport from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import { Strategy as DiscordStrategy } from "passport-discord";
 import { Strategy as GitHubStrategy } from "passport-github2";
 import http from "http";
 import nodemailer from "nodemailer";
-
-// ==========================================
-// IMPORT AND USE FOLLOW ROUTES
-// ==========================================
 import followRoutes from './routes/follow.js';
-
-
 import Stripe from "stripe";
 import path, { dirname } from 'path';
 import fs from "fs"; 
@@ -3688,20 +3681,59 @@ const { rows } = await pool.query(
     // Password
     // ----------------------------
 
-    if (!user.password_hash) {
-      return res.status(401).json({
-        error: "Use OAuth to login"
-      });
-    }
+    
+// ----------------------------
+// Password verification
+// ----------------------------
 
-    if (!await verifyPassword(
+if (!user.password_hash) {
+  return res.status(401).json({
+    error: "Use OAuth to login"
+  });
+}
+
+let passwordValid = await verifyPassword(
+  user.password_hash,
+  password
+);
+
+// Legacy migration:
+// Old registration hashes did not include PASSWORD_PEPPER.
+if (!passwordValid && PASSWORD_PEPPER) {
+  try {
+    const legacyValid = await argon2.verify(
       user.password_hash,
       password
-    )) {
-      return res.status(401).json({
-        error: "Invalid credentials"
-      });
+    );
+
+    if (legacyValid) {
+      // Upgrade old hash to the current peppered format.
+      const upgradedHash = await hashPassword(password);
+
+      await pool.query(
+        `UPDATE users
+         SET password_hash = $1
+         WHERE id = $2`,
+        [upgradedHash, user.id]
+      );
+
+      passwordValid = true;
+
+      console.log("Password hash upgraded:", user.id);
     }
+  } catch (migrationError) {
+    console.error(
+      "Password migration error:",
+      migrationError.message
+    );
+  }
+}
+
+if (!passwordValid) {
+  return res.status(401).json({
+    error: "Invalid credentials"
+  });
+}
 
     // ----------------------------
     // Update login information
@@ -3966,7 +3998,7 @@ app.post("/api/auth/register", checkBan, async (req, res) => {
     }
 
     // Hash password using Argon2
-    const passwordHash = await argon2.hash(password);
+   const passwordHash = await hashPassword(password);
 
     const publicId = crypto.randomUUID();
 
