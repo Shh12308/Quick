@@ -3663,12 +3663,18 @@ app.post("/api/auth/login", checkBan, async (req, res) => {
     // Find user
     // ----------------------------
 
-    const { rows } = await pool.query(
-      `SELECT *
-       FROM users
-       WHERE email = $1`,
-      [email]
-    );
+    
+const identifier = String(email || "").trim().toLowerCase();
+
+const { rows } = await pool.query(
+  `SELECT *
+   FROM users
+   WHERE LOWER(email) = $1
+      OR LOWER(username) = $1
+   LIMIT 1`,
+  [identifier]
+);
+
 
     if (!rows.length) {
       return res.status(401).json({
