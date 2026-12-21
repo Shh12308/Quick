@@ -6646,8 +6646,39 @@ app.delete('/api/settings/login-activity/:id', authenticateToken, async (req, re
   }
 });
 
-// GET /api/settings/blocked - Get blocked users
-;
+app.get(
+  "/api/settings/blocked",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT
+           b.id,
+           b.blocked_id AS "userId",
+           u.username,
+           u.profile_url AS "profileImage",
+           b.created_at AS "createdAt"
+         FROM blocked_users b
+         JOIN users u ON u.id = b.blocked_id
+         WHERE b.blocker_id = $1
+         ORDER BY b.created_at DESC`,
+        [req.user.id]
+      );
+
+      res.json({
+        success: true,
+        blocked: rows,
+        users: rows
+      });
+    } catch (err) {
+      console.error("Get blocked users error:", err);
+
+      res.status(500).json({
+        error: "Failed to fetch blocked users"
+      });
+    }
+  }
+);
 
 // POST /api/settings/blocked - Block a user
 app.post('/api/settings/blocked', authenticateToken, async (req, res) => {
@@ -15695,12 +15726,7 @@ app.use((error, req, res, next) => {
 
 });
 
-// ===============================
-// PRODUCTS API
-// ===============================
-
-// GET /api/products
-// ======================================================
+======================
 // PRODUCTS API
 // ======================================================
 
