@@ -195,6 +195,7 @@ pool.on("error", (err) => {
 });
 
 // JWT authentication middleware; declared before protected route registration.
+
 const authenticateToken = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
@@ -220,6 +221,14 @@ const authenticateToken = async (req, res, next) => {
       decoded.userId ||
       decoded.sub;
 
+    console.log("[AUTH DEBUG] JWT payload:", {
+      id: decoded.id,
+      userId: decoded.userId,
+      sub: decoded.sub,
+      selectedUserId: userId,
+      selectedUserIdType: typeof userId
+    });
+
     if (!userId) {
       return res.status(401).json({
         error: "Invalid token payload"
@@ -230,6 +239,12 @@ const authenticateToken = async (req, res, next) => {
       `SELECT * FROM users WHERE id = $1`,
       [userId]
     );
+
+    console.log("[AUTH DEBUG] Database lookup:", {
+      userFound: rows.length > 0,
+      databaseUserId: rows[0]?.id ?? null,
+      username: rows[0]?.username ?? null
+    });
 
     if (!rows.length) {
       return res.status(404).json({
@@ -297,7 +312,6 @@ const authenticateToken = async (req, res, next) => {
     });
   }
 };
-
 
 // ==========================================
 // REDIS & SESSION (SAFE INITIALIZATION)
