@@ -235,10 +235,28 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
-    const { rows } = await pool.query(
-      `SELECT * FROM users WHERE id = $1`,
-      [userId]
-    );
+    const result = await pool.query(
+  `
+  SELECT
+    id,
+    username,
+    email,
+    public_id,
+    current_database() AS database_name,
+    current_schema() AS schema_name
+  FROM users
+  WHERE id = $1
+  `,
+  [userId]
+);
+
+console.log("[AUTH DATABASE CHECK]", {
+  requestedUserId: userId,
+  rowCount: result.rows.length,
+  user: result.rows[0] || null
+});
+
+const rows = result.rows;
 
     console.log("[AUTH DEBUG] Database lookup:", {
       userFound: rows.length > 0,
