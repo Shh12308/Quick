@@ -9964,8 +9964,10 @@ app.get(
   "/api/users/profile",
   authenticateToken,
   async (req, res) => {
-    try {
-      const userId = Number(req.user?.id);
+  try {
+    console.log("[PROFILE ROUTE HIT]", req.method, req.originalUrl);
+
+    const userId = Number(req.user?.id);
 
       if (!userId || Number.isNaN(userId)) {
         console.warn(
