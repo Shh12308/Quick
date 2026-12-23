@@ -9987,55 +9987,20 @@ app.get(
       // ----------------------------------------------------------
       // USER
       // ----------------------------------------------------------
-      const userResult = await pool.query(
-        `
-        SELECT
-          id,
-          public_id,
-          username,
-          email,
-          name,
-          display_name,
-          phone,
-          profile_url,
-          cover_url,
-          bio,
-          location,
-          website,
-          social_links,
-          role,
-          subscription_plan,
-          subscription_expires,
-          is_musician,
-          is_creator,
-          is_admin,
-          is_verified,
-          verified,
-          status,
-          followers_count,
-          following_count,
-          created_at,
-          updated_at
-        FROM users
-        WHERE id = $1
-        LIMIT 1
-        `,
-        [userId]
-      );
+      // Use the authenticated user already loaded by authenticateToken
+const user = req.user;
 
-      if (!userResult.rows.length) {
-        console.warn(
-          "[PROFILE] User not found:",
-          userId
-        );
+if (!user || !user.id) {
+  return res.status(401).json({
+    success: false,
+    error: "Authentication required",
+  });
+}
 
-        return res.status(404).json({
-          success: false,
-          error: "User not found",
-        });
-      }
-
-      const user = userResult.rows[0];
+console.log("[PROFILE] Authenticated user:", {
+  id: user.id,
+  username: user.username,
+});
 
       // ----------------------------------------------------------
       // FOLLOW COUNTS
