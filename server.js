@@ -2759,6 +2759,65 @@ async function checkBan(req, res, next) {
 // CENTRAL TEXT MODERATION
 // ============================================================
 
+
+// ============================================================
+// IMAGE MODERATION
+// ============================================================
+
+async function moderateImage(imageBuffer) {
+  if (!Buffer.isBuffer(imageBuffer) || imageBuffer.length === 0) {
+    throw new Error("Invalid image buffer");
+  }
+
+  if (!openai) {
+    throw new Error("OpenAI moderation client unavailable");
+  }
+
+  // OpenAI image moderation supports images up to 20 MB.
+  if (imageBuffer.length > 20 * 1024 * 1024) {
+    throw new Error("Image exceeds moderation size limit");
+  }
+
+  // Normalize the image to JPEG before sending it for moderation.
+  const normalizedBuffer = await sharp(imageBuffer)
+    .rotate()
+    .resize(1024, 1024, {
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+
+  const imageDataUrl =
+    `data:image/jpeg;base64,${normalizedBuffer.toString("base64")}`;
+
+  const moderation = await openai.moderations.create({
+    model: "omni-moderation-latest",
+    input: [
+      {
+        type: "image_url",
+        image_url: {
+          url: imageDataUrl,
+        },
+      },
+    ],
+  });
+
+  const result = moderation.results?.[0];
+
+  if (!result) {
+    throw new Error("OpenAI returned no image moderation result");
+  }
+
+  return {
+    allowed: result.flagged === false,
+    flagged: result.flagged,
+    categories: result.categories || {},
+    scores: result.category_scores || {},
+  };
+}
+
+
 async function checkTextModeration(text, userId = null) {
   if (!text || !String(text).trim()) {
     return {
@@ -9540,23 +9599,6 @@ app.get('/api/music/tracks', async (req, res) => {
     res.status(500).json({ error: 'Failed to fetch music tracks' });
   }
 });
-
-// ==========================================
-// MUSIC API ROUTES
-// ==========================================
-
-
-// GET /api/music/favorites - Get user's favorites
-;
-
-// POST /api/music/favorites - Add to favorites
-;
-
-// DELETE /api/music/favorites/:trackId - Remove from favorites
-;
-
-// GET /api/music/:id - Get single track
-;
 
 // ==========================================
 // VIDEO PROXY — Fixed version
