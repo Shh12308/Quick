@@ -277,23 +277,27 @@ const rows = result.rows;
     const user = rows[0];
 
     if (user.status === "suspended") {
-      if (
-        user.suspend_until &&
-        new Date(user.suspend_until) > new Date()
-      ) {
-        return res.status(403).json({
-          error: "Account suspended",
-          reason: "Your account is temporarily suspended",
-          until: user.suspend_until
-        });
-      }
+  if (
+    user.suspend_until &&
+    new Date(user.suspend_until) > new Date()
+  ) {
+    return res.status(403).json({
+      code: "ACCOUNT_SUSPENDED",
+      error: "Account suspended",
+      reason: user.suspension_reason ||
+        "Your account has been temporarily suspended.",
+      until: user.suspend_until
+    });
+  }
 
-      if (!user.suspend_until) {
-        return res.status(403).json({
-          error: "Account permanently suspended",
-          reason: "Your account has been permanently suspended"
-        });
-      }
+  if (!user.suspend_until) {
+    return res.status(403).json({
+      code: "ACCOUNT_SUSPENDED",
+      error: "Account permanently suspended",
+      reason: user.suspension_reason ||
+        "Your account has been permanently suspended."
+    });
+  }
 
       await pool.query(
         `
