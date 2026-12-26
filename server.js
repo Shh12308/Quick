@@ -11670,7 +11670,13 @@ app.post("/api/admin/users/:id/ban", authenticateToken, async (req, res) => {
       return res.status(403).json({ error: "Admin access required" });
     }
 
-    const { reason, duration } = req.body;
+    console.log("[BAN DEBUG] Request body:", req.body);
+
+const reason = String(
+  req.body?.reason || req.body?.banReason || ""
+).trim();
+
+const duration = req.body?.duration ?? 7;
     const userId = Number(req.params.id);
 
     if (!Number.isInteger(userId) || userId <= 0) {
