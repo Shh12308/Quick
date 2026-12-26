@@ -242,6 +242,10 @@ const authenticateToken = async (req, res, next) => {
     username,
     email,
     public_id,
+    role,
+    is_admin,
+    status,
+    suspend_until,
     current_database() AS database_name,
     current_schema() AS schema_name
   FROM users
