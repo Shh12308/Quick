@@ -11525,22 +11525,40 @@ app.options("/api/hls-proxy", (req, res) => {
   res.status(204).end();
 });
 
-// ============================================================
-// FOLLOWERS
-// ============================================================
+app.get("/api/admin/messages", authenticateToken, async (req, res) => {
+  try {
+    if (
+      req.user?.is_admin !== true &&
+      req.user?.role !== "admin"
+    ) {
+      return res.status(403).json({ error: "Admin access required" });
+    }
 
-;
+    const result = await pool.query(`
+      SELECT
+        m.id,
+        m.chat_id,
+        m.sender_id,
+        u.username AS sender_username,
+        m.type,
+        m.content,
+        m.media_url,
+        m.thumbnail_url,
+        m.is_deleted,
+        m.created_at
+      FROM chat_messages m
+      LEFT JOIN users u ON u.id = m.sender_id
+      ORDER BY m.created_at DESC
+      LIMIT 100
+    `);
 
+    res.json({ messages: result.rows });
 
-// ============================================================
-// FOLLOWING
-// ============================================================
-
-;
-
-;
-
-;
+  } catch (error) {
+    console.error("[ADMIN MESSAGES]", error);
+    res.status(500).json({ error: "Failed to load messages" });
+  }
+});
 
 // 15. Logout
 app.post('/api/auth/logout', authenticateToken, async (req, res) => {
