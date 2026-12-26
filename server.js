@@ -13455,6 +13455,23 @@ app.delete('/api/users/:userId/follower', authenticateToken, async (req, res) =>
   }
 });
 
+
+app.get("/api/account/status", authenticateToken, async (req, res) => {
+  try {
+    res.json({
+      success: true,
+      status: req.user.status,
+      username: req.user.username
+    });
+  } catch (error) {
+    console.error("[ACCOUNT STATUS]", error);
+    res.status(500).json({
+      error: "Could not check account status"
+    });
+  }
+});
+
+
 // Check if following
 app.get('/api/users/:userId/follow-status', authenticateToken, async (req, res) => {
   try {
