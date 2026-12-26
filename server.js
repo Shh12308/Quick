@@ -11525,6 +11525,98 @@ app.options("/api/hls-proxy", (req, res) => {
   res.status(204).end();
 });
 
+app.get("/api/admin/reports", authenticateToken, async (req, res) => {
+  try {
+    if (
+      req.user?.is_admin !== true &&
+      req.user?.role !== "admin"
+    ) {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const result = await pool.query(`
+      SELECT
+        'content' AS report_type,
+        r.id::text AS report_id,
+        r.reporter_id,
+        u.username AS reporter_username,
+        r.content_type AS target_type,
+        r.content_id::text AS target_id,
+        r.reason,
+        r.details,
+        r.status,
+        r.created_at,
+        r.reviewed_by,
+        r.resolution
+      FROM content_reports r
+      LEFT JOIN users u ON u.id = r.reporter_id
+
+      UNION ALL
+
+      SELECT
+        'story',
+        r.id::text,
+        r.reporter_id,
+        u.username,
+        'story',
+        r.story_post_id::text,
+        r.reason,
+        NULL::text,
+        r.status,
+        r.created_at,
+        r.reviewed_by,
+        r.resolution
+      FROM story_reports r
+      LEFT JOIN users u ON u.id = r.reporter_id
+
+      UNION ALL
+
+      SELECT
+        'stream',
+        r.id::text,
+        r.reporter_id,
+        u.username,
+        'stream',
+        r.stream_id,
+        r.reason,
+        NULL::text,
+        NULL::varchar,
+        r.created_at,
+        NULL::integer,
+        NULL::text
+      FROM stream_reports r
+      LEFT JOIN users u ON u.id = r.reporter_id
+
+      UNION ALL
+
+      SELECT
+        'video',
+        r.id::text,
+        r.reporter_id,
+        u.username,
+        'video',
+        r.video_id::text,
+        r.reason,
+        NULL::text,
+        NULL::varchar,
+        r.created_at,
+        NULL::integer,
+        NULL::text
+      FROM video_reports r
+      LEFT JOIN users u ON u.id = r.reporter_id
+
+      ORDER BY created_at DESC
+      LIMIT 200
+    `);
+
+    res.json({ reports: result.rows });
+
+  } catch (error) {
+    console.error("[ADMIN REPORTS]", error);
+    res.status(500).json({ error: "Failed to load reports" });
+  }
+});
+
 app.get("/api/admin/messages", authenticateToken, async (req, res) => {
   try {
     if (
