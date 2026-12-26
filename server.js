@@ -11228,14 +11228,11 @@ app.get(
   }
 );
 
-
 app.get("/api/admin/me", authenticateToken, async (req, res) => {
   try {
-    const role = String(req.user.role || "").toLowerCase();
-
-    if (!["admin", "super_admin"].includes(role)) {
+    if (req.user.is_admin !== true) {
       return res.status(403).json({
-        error: "Admin access required.",
+        error: "Admin access required"
       });
     }
 
@@ -11243,19 +11240,16 @@ app.get("/api/admin/me", authenticateToken, async (req, res) => {
       admin: {
         id: req.user.id,
         email: req.user.email,
-        role: req.user.role,
-      },
+        role: "admin"
+      }
     });
   } catch (error) {
-    console.error("[ADMIN AUTH] Error:", error);
-
+    console.error("[ADMIN ME] Error:", error);
     return res.status(500).json({
-      error: "Failed to verify admin privileges.",
+      error: "Failed to verify admin access"
     });
   }
 });
-
-
 
 // GET /api/music/:id - Single Track (FIXED)
 app.get("/api/music/:id", async (req, res, next) => {
