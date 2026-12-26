@@ -11230,9 +11230,19 @@ app.get(
 
 app.get("/api/admin/me", authenticateToken, async (req, res) => {
   try {
-    if (req.user.is_admin !== true) {
+    const isAdmin =
+      req.user?.is_admin === true ||
+      String(req.user?.role || "").toLowerCase() === "admin";
+
+    if (!isAdmin) {
+      console.log("[ADMIN ME] Access denied:", {
+        userId: req.user?.id,
+        isAdminFlag: req.user?.is_admin,
+        role: req.user?.role,
+      });
+
       return res.status(403).json({
-        error: "Admin access required"
+        error: "Admin access required",
       });
     }
 
@@ -11240,13 +11250,14 @@ app.get("/api/admin/me", authenticateToken, async (req, res) => {
       admin: {
         id: req.user.id,
         email: req.user.email,
-        role: "admin"
-      }
+        role: "admin",
+      },
     });
   } catch (error) {
     console.error("[ADMIN ME] Error:", error);
+
     return res.status(500).json({
-      error: "Failed to verify admin access"
+      error: "Failed to verify admin access",
     });
   }
 });
