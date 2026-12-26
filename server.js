@@ -11664,6 +11664,55 @@ app.post('/api/auth/logout', authenticateToken, async (req, res) => {
   }
 });
 
+app.post("/api/admin/users/:id/ban", authenticateToken, async (req, res) => {
+  try {
+    if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const { reason, duration } = req.body;
+    const userId = Number(req.params.id);
+
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: "Invalid user ID" });
+    }
+
+    if (userId === req.user.id) {
+      return res.status(400).json({ error: "You cannot ban yourself" });
+    }
+
+    if (!reason?.trim()) {
+      return res.status(400).json({ error: "Ban reason required" });
+    }
+
+    const days = Number(duration);
+    const permanent = !Number.isFinite(days) || days <= 0;
+
+    const result = await pool.query(`
+      UPDATE users
+      SET status = 'suspended',
+          suspension_reason = $1,
+          suspend_until = CASE
+            WHEN $2::boolean THEN NULL
+            ELSE NOW() + ($3 * INTERVAL '1 day')
+          END,
+          updated_at = NOW()
+      WHERE id = $4 AND is_admin = FALSE
+      RETURNING id, username, status, suspend_until
+    `, [reason.trim(), permanent, permanent ? 0 : days, userId]);
+
+    if (!result.rows.length) {
+      return res.status(404).json({ error: "User not found or cannot be banned" });
+    }
+
+    res.json({ success: true, user: result.rows[0] });
+
+  } catch (error) {
+    console.error("[ADMIN BAN]", error);
+    res.status(500).json({ error: "Failed to ban user" });
+  }
+});
+
 // ═══════ GET /api/users/:id/follow-status ═══════
 // ==========================================
 // FOLLOW STATUS
