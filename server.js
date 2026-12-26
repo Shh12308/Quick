@@ -11367,6 +11367,30 @@ app.delete("/api/music/favorites/:trackId", authenticateToken, async (req, res) 
   }
 });
 
+app.get("/api/admin/users", authenticateToken, async (req, res) => {
+  try {
+    if (
+      req.user?.is_admin !== true &&
+      req.user?.role !== "admin"
+    ) {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const result = await pool.query(`
+      SELECT id, username, email, public_id, role,
+             is_admin, status, created_at
+      FROM users
+      ORDER BY id DESC
+      LIMIT 100
+    `);
+
+    res.json({ users: result.rows });
+  } catch (error) {
+    console.error("[ADMIN USERS]", error);
+    res.status(500).json({ error: "Failed to load users" });
+  }
+});
+
 // ==========================================
 // DEBUG ENDPOINT (Remove in production)
 // ==========================================
