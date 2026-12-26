@@ -11184,6 +11184,51 @@ app.get("/api/music", async (req, res) => {
   }
 });
 
+
+// ==========================================
+// STORY COLLECTIONS - GET USER COLLECTIONS
+// ==========================================
+
+app.get(
+  "/api/story-collections",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const userId = req.userId;
+
+      const result = await pool.query(
+        `
+        SELECT
+          id,
+          user_id,
+          name,
+          visibility,
+          created_at
+        FROM story_collections
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        `,
+        [userId]
+      );
+
+      return res.status(200).json({
+        collections: result.rows
+      });
+
+    } catch (error) {
+      console.error(
+        "[STORY COLLECTIONS] Get error:",
+        error
+      );
+
+      return res.status(500).json({
+        error: "Failed to load Story Collections."
+      });
+    }
+  }
+);
+
+
 // GET /api/music/:id - Single Track (FIXED)
 app.get("/api/music/:id", async (req, res, next) => {
   if (!/^\d+$/.test(req.params.id)) return next();
