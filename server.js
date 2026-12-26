@@ -238,18 +238,19 @@ const authenticateToken = async (req, res, next) => {
     const result = await pool.query(
   `
   SELECT
-    id,
-    username,
-    email,
-    public_id,
-    role,
-    is_admin,
-    status,
-    suspend_until,
-    current_database() AS database_name,
-    current_schema() AS schema_name
-  FROM users
-  WHERE id = $1
+  id,
+  username,
+  email,
+  public_id,
+  role,
+  is_admin,
+  status,
+  suspend_until,
+  suspension_reason,
+  current_database() AS database_name,
+  current_schema() AS schema_name
+FROM users
+WHERE id = $1
   `,
   [userId]
 );
