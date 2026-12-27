@@ -11626,6 +11626,151 @@ app.options("/api/hls-proxy", (req, res) => {
   res.status(204).end();
 });
 
+app.get("/api/admin/messages", authenticateToken, async (req, res) => {
+  try {
+    if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const result = await pool.query(`
+      SELECT
+        m.id,
+        m.chat_id,
+        m.sender_id,
+        u.username AS sender_username,
+        m.type,
+        m.content,
+        m.media_url,
+        m.thumbnail_url,
+        m.is_deleted,
+        m.created_at
+      FROM chat_messages m
+      LEFT JOIN users u ON u.id = m.sender_id
+      ORDER BY m.created_at DESC
+      LIMIT 100
+    `);
+
+    res.json({ messages: result.rows });
+  } catch (error) {
+    console.error("[ADMIN MESSAGES]", error);
+    res.status(500).json({ error: "Failed to load messages" });
+  }
+});
+
+app.delete("/api/admin/messages/:id", authenticateToken, async (req, res) => {
+  try {
+    if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const id = Number(req.params.id);
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "Invalid message ID" });
+    }
+
+    const result = await pool.query(`
+      UPDATE chat_messages
+      SET is_deleted = TRUE
+      WHERE id = $1
+      RETURNING id
+    `, [id]);
+
+    if (!result.rows.length) {
+      return res.status(404).json({ error: "Message not found" });
+    }
+
+    res.json({ success: true, message: "Message deleted" });
+  } catch (error) {
+    console.error("[ADMIN DELETE MESSAGE]", error);
+    res.status(500).json({ error: "Failed to delete message" });
+  }
+});
+
+app.get("/api/admin/reports", authenticateToken, async (req, res) => {
+  try {
+    if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const result = await pool.query(`
+      SELECT
+        cr.id AS report_id,
+        'content' AS report_type,
+        u.username AS reporter_username,
+        cr.content_type AS target_type,
+        cr.content_id AS target_id,
+        cr.reason,
+        cr.details,
+        cr.status,
+        cr.created_at,
+        cr.reviewed_by,
+        cr.resolution
+      FROM content_reports cr
+      LEFT JOIN users u ON u.id = cr.reporter_id
+
+      UNION ALL
+
+      SELECT
+        sr.id,
+        'story',
+        u.username,
+        'story',
+        sr.story_post_id,
+        sr.reason,
+        NULL,
+        sr.status,
+        sr.created_at,
+        sr.reviewed_by,
+        sr.resolution
+      FROM story_reports sr
+      LEFT JOIN users u ON u.id = sr.reporter_id
+
+      UNION ALL
+
+      SELECT
+        str.id,
+        'stream',
+        u.username,
+        'stream',
+        NULL,
+        str.reason,
+        NULL,
+        'pending',
+        str.created_at,
+        NULL,
+        NULL
+      FROM stream_reports str
+      LEFT JOIN users u ON u.id = str.reporter_id
+
+      UNION ALL
+
+      SELECT
+        vr.id,
+        'video',
+        u.username,
+        'video',
+        vr.video_id,
+        vr.reason,
+        NULL,
+        'pending',
+        vr.created_at,
+        NULL,
+        NULL
+      FROM video_reports vr
+      LEFT JOIN users u ON u.id = vr.reporter_id
+
+      ORDER BY created_at DESC
+      LIMIT 200
+    `);
+
+    res.json({ reports: result.rows });
+  } catch (error) {
+    console.error("[ADMIN REPORTS]", error);
+    res.status(500).json({ error: "Failed to load reports" });
+  }
+});
+
 app.get("/api/admin/reports", authenticateToken, async (req, res) => {
   try {
     if (
