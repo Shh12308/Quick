@@ -12323,6 +12323,122 @@ app.get("/api/users/me/follow-requests", authenticateToken, async (req, res) => 
   }
 });
 
+app.post(
+  "/api/admin/reports/:type/:id/remove",
+  authenticateToken,
+  async (req, res) => {
+    const client = await pool.connect();
+
+    try {
+      if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+        return res.status(403).json({ error: "Admin access required" });
+      }
+
+      const reportId = Number(req.params.id);
+      const type = req.params.type;
+
+      const reportTables = {
+        content: "content_reports",
+        story: "story_reports",
+        stream: "stream_reports",
+        video: "video_reports"
+      };
+
+      const contentTables = {
+        video: "videos",
+        story: "story_posts",
+        story_post: "story_posts",
+        livestream: "livestreams",
+        clip: "clips"
+      };
+
+      if (!Number.isInteger(reportId) || reportId <= 0) {
+        return res.status(400).json({ error: "Invalid report ID" });
+      }
+
+      if (!reportTables[type]) {
+        return res.status(400).json({ error: "Invalid report type" });
+      }
+
+      await client.query("BEGIN");
+
+      const reportResult = await client.query(
+        `SELECT * FROM ${reportTables[type]} WHERE id = $1 FOR UPDATE`,
+        [reportId]
+      );
+
+      if (!reportResult.rows.length) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "Report not found" });
+      }
+
+      const report = reportResult.rows[0];
+
+      let contentType;
+      let contentId;
+
+      if (type === "content") {
+        contentType = String(report.content_type || "").toLowerCase();
+        contentId = report.content_id;
+      } else if (type === "story") {
+        contentType = "story_post";
+        contentId = report.story_post_id;
+      } else if (type === "video") {
+        contentType = "video";
+        contentId = report.video_id;
+      } else if (type === "stream") {
+        contentType = "livestream";
+        contentId = report.stream_id;
+      }
+
+      const contentTable = contentTables[contentType];
+
+      if (!contentTable || !contentId) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({
+          error: `Unsupported reported content type: ${contentType}`
+        });
+      }
+
+      const contentResult = await client.query(
+        `UPDATE ${contentTable}
+         SET admin_hidden_until = NOW() + INTERVAL '30 days'
+         WHERE id = $1
+         RETURNING id, admin_hidden_until`,
+        [contentId]
+      );
+
+      if (!contentResult.rows.length) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "Reported content not found" });
+      }
+
+      await client.query(
+        `UPDATE ${reportTables[type]}
+         SET status = 'resolved',
+             reviewed_by = $1,
+             reviewed_at = NOW(),
+             resolution = 'Content hidden for 30 days'
+         WHERE id = $2`,
+        [req.user.id, reportId]
+      );
+
+      await client.query("COMMIT");
+
+      res.json({
+        success: true,
+        message: "Content hidden for 30 days",
+        content: contentResult.rows[0]
+      });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      console.error("[ADMIN REMOVE REPORTED CONTENT]", error);
+      res.status(500).json({ error: "Failed to hide reported content" });
+    } finally {
+      client.release();
+    }
+  }
+);
 
 // ═══════ POST /api/users/me/follow-requests/:requestId/accept ═══════
 app.post("/api/users/me/follow-requests/:requestId/accept", authenticateToken, async (req, res) => {
