@@ -11910,6 +11910,56 @@ app.post('/api/auth/logout', authenticateToken, async (req, res) => {
   }
 });
 
+app.post(
+  "/api/admin/reports/:type/:id/dismiss",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+        return res.status(403).json({ error: "Admin access required" });
+      }
+
+      const tables = {
+        content: "content_reports",
+        story: "story_reports",
+        stream: "stream_reports",
+        video: "video_reports"
+      };
+
+      const table = tables[req.params.type];
+      const id = Number(req.params.id);
+
+      if (!table) {
+        return res.status(400).json({ error: "Invalid report type" });
+      }
+
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: "Invalid report ID" });
+      }
+
+      const result = await pool.query(
+        `UPDATE ${table}
+         SET status = 'dismissed',
+             reviewed_by = $1,
+             reviewed_at = NOW(),
+             resolution = 'Report dismissed by admin'
+         WHERE id = $2
+         RETURNING id, status`,
+        [req.user.id, id]
+      );
+
+      if (!result.rows.length) {
+        return res.status(404).json({ error: "Report not found" });
+      }
+
+      res.json({ success: true, report: result.rows[0] });
+    } catch (error) {
+      console.error("[ADMIN DISMISS REPORT]", error);
+      res.status(500).json({ error: "Failed to dismiss report" });
+    }
+  }
+);
+
 app.post("/api/admin/users/:id/ban", authenticateToken, async (req, res) => {
   try {
     if (req.user?.is_admin !== true && req.user?.role !== "admin") {
