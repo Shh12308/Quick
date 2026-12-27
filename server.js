@@ -11372,6 +11372,102 @@ app.delete("/api/music/favorites/:trackId", authenticateToken, async (req, res) 
   }
 });
 
+app.post("/api/admin/users/:id/unban", authenticateToken, async (req, res) => {
+  try {
+    if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "Invalid user ID" });
+    }
+
+    const result = await pool.query(`
+      UPDATE users
+      SET status = 'active',
+          suspend_until = NULL,
+          suspension_reason = NULL,
+          updated_at = NOW()
+      WHERE id = $1 AND is_admin = FALSE
+      RETURNING id, username, status
+    `, [id]);
+
+    if (!result.rows.length) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    res.json({ success: true, user: result.rows[0] });
+  } catch (error) {
+    console.error("[ADMIN UNBAN]", error);
+    res.status(500).json({ error: "Failed to unban user" });
+  }
+});
+
+app.post("/api/admin/users/:id/verify", authenticateToken, async (req, res) => {
+  try {
+    if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "Invalid user ID" });
+    }
+
+    const result = await pool.query(`
+      UPDATE users
+      SET verified = TRUE,
+          is_verified = TRUE,
+          updated_at = NOW()
+      WHERE id = $1
+      RETURNING id, username, verified
+    `, [id]);
+
+    if (!result.rows.length) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    res.json({ success: true, user: result.rows[0] });
+  } catch (error) {
+    console.error("[ADMIN VERIFY]", error);
+    res.status(500).json({ error: "Failed to verify user" });
+  }
+});
+
+app.post("/api/admin/users/:id/shadowban", authenticateToken, async (req, res) => {
+  try {
+    if (req.user?.is_admin !== true && req.user?.role !== "admin") {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "Invalid user ID" });
+    }
+
+    const reason = String(req.body?.reason || "Admin moderation").trim();
+
+    const result = await pool.query(`
+      UPDATE users
+      SET is_shadowbanned = TRUE,
+          shadowban_reason = $1,
+          updated_at = NOW()
+      WHERE id = $2 AND is_admin = FALSE
+      RETURNING id, username, is_shadowbanned
+    `, [reason, id]);
+
+    if (!result.rows.length) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    res.json({ success: true, user: result.rows[0] });
+  } catch (error) {
+    console.error("[ADMIN SHADOWBAN]", error);
+    res.status(500).json({ error: "Failed to shadowban user" });
+  }
+});
+
 app.get("/api/admin/users", authenticateToken, async (req, res) => {
   try {
     if (
