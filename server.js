@@ -11237,6 +11237,64 @@ app.get(
   }
 );
 
+
+app.post(
+  "/api/story-collections",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const userId = Number(req.userId);
+      const { name, visibility } = req.body;
+
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(401).json({
+          error: "Authentication required."
+        });
+      }
+
+      if (typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({
+          error: "Please enter a collection name."
+        });
+      }
+
+      const cleanVisibility =
+        visibility === "public" ? "public" : "private";
+
+      const result = await pool.query(
+        `
+        INSERT INTO story_collections
+          (user_id, name, visibility, created_at)
+        VALUES ($1, $2, $3, NOW())
+        RETURNING
+          id,
+          user_id,
+          name,
+          visibility,
+          created_at
+        `,
+        [userId, name.trim(), cleanVisibility]
+      );
+
+      return res.status(201).json({
+        success: true,
+        collection: result.rows[0]
+      });
+
+    } catch (error) {
+      console.error(
+        "[STORY COLLECTIONS] Create error:",
+        error
+      );
+
+      return res.status(500).json({
+        error: "Failed to create Story Collection."
+      });
+    }
+  }
+);
+
+
 app.get("/api/admin/me", authenticateToken, async (req, res) => {
   try {
     const isAdmin =
