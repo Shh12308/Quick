@@ -18054,7 +18054,83 @@ app.put("/api/users/me", authenticateToken, upload.fields([{ name: 'profile', ma
   } catch (err) { console.error("Update user error:", err); res.status(500).json({ error: "Failed to update profile" }); }
 });
 
-// ... (All other existing routes remain unchanged - chats, videos, music, products, orders, calls, etc.)
+app.get("/api/stories", authenticateToken, async (req, res) => {
+  try {
+    const userId = Number(req.user?.id || req.userId);
+
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(401).json({
+        success: false,
+        error: "Authentication required",
+      });
+    }
+
+    const { rows } = await pool.query(
+      `
+      SELECT
+        u.id AS user_id,
+        u.username,
+        COALESCE(u.display_name, u.name, u.username) AS display_name,
+        u.profile_url,
+        COUNT(s.id)::INTEGER AS story_count,
+        BOOL_OR(
+          NOT EXISTS (
+            SELECT 1
+            FROM story_views sv
+            WHERE sv.story_post_id = s.id
+              AND sv.user_id = $1
+          )
+        ) AS has_unseen_story,
+        MAX(s.created_at) AS latest_story_at
+      FROM follows f
+      JOIN users u
+        ON u.id = f.following_id
+      JOIN stories s
+        ON s.user_id = u.id
+      WHERE f.follower_id = $1
+        AND LOWER(COALESCE(f.status, '')) IN ('accepted', 'active')
+        AND s.is_active = TRUE
+        AND s.expires_at > NOW()
+        AND (
+          s.admin_hidden_until IS NULL
+          OR s.admin_hidden_until <= NOW()
+        )
+        AND (
+          s.moderation_status IS NULL
+          OR LOWER(s.moderation_status) IN ('approved', 'active')
+        )
+      GROUP BY
+        u.id,
+        u.username,
+        u.display_name,
+        u.name,
+        u.profile_url
+      ORDER BY MAX(s.created_at) DESC
+      `,
+      [userId]
+    );
+
+    return res.json({
+      success: true,
+      stories: rows.map((row) => ({
+        userId: row.user_id,
+        username: row.username,
+        displayName: row.display_name,
+        avatar: row.profile_url || null,
+        storyCount: Number(row.story_count || 0),
+        hasUnseenStory: Boolean(row.has_unseen_story),
+        latestStoryAt: row.latest_story_at,
+      })),
+    });
+  } catch (err) {
+    console.error("GET /api/stories error:", err);
+
+    return res.status(500).json({
+      success: false,
+      error: "Failed to fetch stories",
+    });
+  }
+});
 
 // ============================================================
 // NEW LIVESTREAM FEATURE API ROUTES
