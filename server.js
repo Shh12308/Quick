@@ -18123,50 +18123,58 @@ app.get("/api/stories", authenticateToken, async (req, res) => {
       });
     }
 
-    const { rows } = await pool.query(
-      `
-      SELECT
-        u.id AS user_id,
-        u.username,
-        COALESCE(u.display_name, u.name, u.username) AS display_name,
-        u.profile_url,
-        COUNT(s.id)::INTEGER AS story_count,
-        BOOL_OR(
-          NOT EXISTS (
-            SELECT 1
-            FROM story_views sv
-            WHERE sv.story_post_id = s.id
-              AND sv.user_id = $1
-          )
-        ) AS has_unseen_story,
-        MAX(s.created_at) AS latest_story_at
-      FROM follows f
-      JOIN users u
-        ON u.id = f.following_id
-      JOIN stories s
-        ON s.user_id = u.id
-      WHERE f.follower_id = $1
-        AND LOWER(COALESCE(f.status, '')) IN ('accepted', 'active')
-        AND s.is_active = TRUE
-        AND s.expires_at > NOW()
-        AND (
-          s.admin_hidden_until IS NULL
-          OR s.admin_hidden_until <= NOW()
-        )
-        AND (
-          s.moderation_status IS NULL
-          OR LOWER(s.moderation_status) IN ('approved', 'active')
-        )
-      GROUP BY
-        u.id,
-        u.username,
-        u.display_name,
-        u.name,
-        u.profile_url
-      ORDER BY MAX(s.created_at) DESC
-      `,
-      [userId]
-    );
+    
+const { rows } = await pool.query(
+  `
+  SELECT
+    u.id AS user_id,
+    u.username,
+    COALESCE(u.display_name, u.name, u.username) AS display_name,
+    u.profile_url,
+    COUNT(s.id)::INTEGER AS story_count,
+    BOOL_OR(
+      NOT EXISTS (
+        SELECT 1
+        FROM story_views sv
+        WHERE sv.story_post_id = s.id
+          AND sv.user_id = $1
+      )
+    ) AS has_unseen_story,
+    MAX(s.created_at) AS latest_story_at
+  FROM users u
+  JOIN stories s
+    ON s.user_id = u.id
+  WHERE
+    (
+      u.id = $1
+      OR EXISTS (
+        SELECT 1
+        FROM follows f
+        WHERE f.follower_id = $1
+          AND f.following_id = u.id
+          AND LOWER(COALESCE(f.status, '')) IN ('accepted', 'active')
+      )
+    )
+    AND s.is_active = TRUE
+    AND s.expires_at > NOW()
+    AND (
+      s.admin_hidden_until IS NULL
+      OR s.admin_hidden_until <= NOW()
+    )
+    AND (
+      s.moderation_status IS NULL
+      OR LOWER(s.moderation_status) IN ('approved', 'active')
+    )
+  GROUP BY
+    u.id,
+    u.username,
+    u.display_name,
+    u.name,
+    u.profile_url
+  ORDER BY MAX(s.created_at) DESC
+  `,
+  [userId]
+);
 
     return res.json({
       success: true,
