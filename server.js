@@ -18645,6 +18645,95 @@ app.get("/api/channel-rewards/:streamId", async (req, res) => {
   }
 });
 
+
+// Get another user's Stories (with privacy checks)
+app.get("/api/stories/user/:userId", authenticateToken, async (req, res) => {
+  try {
+    const viewerId = Number(req.user?.id || req.userId);
+    const storyUserId = Number(req.params.userId);
+
+    if (
+      !Number.isInteger(viewerId) ||
+      viewerId <= 0 ||
+      !Number.isInteger(storyUserId) ||
+      storyUserId <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid user."
+      });
+    }
+
+    const { rows } = await pool.query(
+      `
+      SELECT
+        s.id,
+        s.user_id,
+        u.username,
+        COALESCE(u.display_name, u.name, u.username) AS display_name,
+        u.profile_url,
+        s.media_url,
+        s.media_type,
+        s.text_content,
+        s.caption,
+        s.duration,
+        s.visibility,
+        s.created_at,
+        s.expires_at
+      FROM stories s
+      JOIN users u ON u.id = s.user_id
+      WHERE s.user_id = $2
+        AND s.is_active = TRUE
+        AND s.expires_at > NOW()
+        AND (
+          s.admin_hidden_until IS NULL
+          OR s.admin_hidden_until <= NOW()
+        )
+        AND LOWER(COALESCE(s.moderation_status, 'pending'))
+            IN ('approved', 'active')
+        AND (
+          $1 = $2
+          OR LOWER(COALESCE(s.visibility, 'private')) = 'public'
+          OR EXISTS (
+            SELECT 1
+            FROM story_members sm
+            WHERE sm.story_id = s.id
+              AND sm.user_id = $1
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM story_collection_items sci
+            JOIN story_collections sc
+              ON sc.id = sci.collection_id
+            JOIN story_collection_members scm
+              ON scm.story_collection_id = sc.id
+            WHERE sci.story_id = s.id
+              AND scm.user_id = $1
+              AND sc.user_id = s.user_id
+              AND sc.is_active = TRUE
+          )
+        )
+      ORDER BY s.created_at DESC
+      `,
+      [viewerId, storyUserId]
+    );
+
+    return res.json({
+      success: true,
+      stories: rows
+    });
+
+  } catch (error) {
+    console.error("[STORIES] Fetch user Stories error:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Failed to load Stories."
+    });
+  }
+});
+
+
 // ==========================================
 // MUSIC ENDPOINTS - PUBLIC (NO AUTH)
 // ==========================================
