@@ -18190,6 +18190,252 @@ app.get("/api/stories", authenticateToken, async (req, res) => {
   }
 });
 
+
+app.post(
+  "/api/stories",
+  authenticateToken,
+  chatUpload.single("media"),
+  async (req, res) => {
+    let tempImagePath = null;
+
+    try {
+      const userId = Number(req.user?.id || req.userId);
+
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(401).json({ success: false, error: "Authentication required." });
+      }
+
+      const {
+        text = "",
+        caption = "",
+        mediaType = "text",
+        collectionIds = "[]",
+        duration = "15"
+      } = req.body;
+
+      const cleanText = String(text).trim();
+      const cleanCaption = String(caption).trim();
+      const type = String(mediaType).toLowerCase();
+
+      if (!["image", "video", "text"].includes(type)) {
+        return res.status(400).json({ success: false, error: "Invalid Story type." });
+      }
+
+      if (type === "text" && !cleanText) {
+        return res.status(400).json({ success: false, error: "Please enter Story text." });
+      }
+
+      if ((type === "image" || type === "video") && !req.file) {
+        return res.status(400).json({ success: false, error: "Please select media." });
+      }
+
+      if (type === "text" && req.file) {
+        return res.status(400).json({ success: false, error: "Text Stories cannot contain an uploaded file." });
+      }
+
+      if (type === "image" && !["image/jpeg", "image/png", "image/gif", "image/webp"].includes(req.file?.mimetype)) {
+        return res.status(400).json({ success: false, error: "Unsupported image format." });
+      }
+
+      if (type === "video" && req.file?.mimetype !== "video/mp4") {
+        return res.status(400).json({ success: false, error: "Stories currently support MP4 video." });
+      }
+
+      let selectedCollectionIds;
+
+      try {
+        selectedCollectionIds = JSON.parse(collectionIds);
+      } catch {
+        return res.status(400).json({ success: false, error: "Invalid collection selection." });
+      }
+
+      if (
+        !Array.isArray(selectedCollectionIds) ||
+        !selectedCollectionIds.every(id => Number.isInteger(Number(id)) && Number(id) > 0)
+      ) {
+        return res.status(400).json({ success: false, error: "Invalid collection IDs." });
+      }
+
+      selectedCollectionIds = [...new Set(selectedCollectionIds.map(Number))];
+
+      if (selectedCollectionIds.length) {
+        const owned = await pool.query(
+          `SELECT id FROM story_collections
+           WHERE user_id = $1 AND id = ANY($2::int[])`,
+          [userId, selectedCollectionIds]
+        );
+
+        if (owned.rows.length !== selectedCollectionIds.length) {
+          return res.status(403).json({ success: false, error: "One or more collections do not belong to you." });
+        }
+      }
+
+      let mediaUrl = null;
+
+      if (req.file) {
+        if (!s3) {
+          return res.status(500).json({ success: false, error: "Story storage is unavailable." });
+        }
+
+        const extensions = {
+          "image/jpeg": "jpg",
+          "image/png": "png",
+          "image/gif": "gif",
+          "image/webp": "webp",
+          "video/mp4": "mp4"
+        };
+
+        const filename = `${userId}-${uuidv4()}.${extensions[req.file.mimetype]}`;
+        const key = `uploads/stories/${filename}`;
+
+        await s3.send(new PutObjectCommand({
+          Bucket: S3_BUCKET_NAME,
+          Key: key,
+          Body: req.file.buffer,
+          ContentType: req.file.mimetype
+        }));
+
+        mediaUrl = AWS_CLOUDFRONT_DOMAIN
+          ? `https://${AWS_CLOUDFRONT_DOMAIN}/${key}`
+          : `https://${S3_BUCKET_NAME}.s3.${AWS_REGION}.amazonaws.com/${key}`;
+      }
+
+      const client = await pool.connect();
+      let story;
+
+      try {
+        await client.query("BEGIN");
+
+        const inserted = await client.query(
+          `INSERT INTO stories (
+            user_id,
+            media_url,
+            media_type,
+            duration,
+            is_active,
+            expires_at,
+            name,
+            visibility,
+            caption,
+            text_content,
+            moderation_status,
+            created_at,
+            updated_at
+          )
+          VALUES ($1, $2, $3, $4, TRUE, NOW() + INTERVAL '24 hours',
+                  $5, 'private', $6, $7, 'pending', NOW(), NOW())
+          RETURNING id, user_id, media_url, media_type, duration,
+                    caption, text_content, moderation_status, created_at, expires_at`,
+          [
+            userId,
+            mediaUrl,
+            type,
+            Math.max(1, Math.min(60, Number.parseInt(duration, 10) || 15)),
+            req.user.username,
+            cleanCaption || null,
+            type === "text" ? cleanText : (cleanText || null)
+          ]
+        );
+
+        story = inserted.rows[0];
+
+        for (const collectionId of selectedCollectionIds) {
+          await client.query(
+            `INSERT INTO story_collection_items (collection_id, story_id)
+             VALUES ($1, $2)`,
+            [collectionId, story.id]
+          );
+        }
+
+        await client.query("COMMIT");
+      } catch (dbError) {
+        await client.query("ROLLBACK");
+        throw dbError;
+      } finally {
+        client.release();
+      }
+
+      // Run text and image moderation.
+      if (type === "image") {
+        tempImagePath = path.join(os.tmpdir(), `mintza-story-${uuidv4()}`);
+        await fs.promises.writeFile(tempImagePath, req.file.buffer);
+      }
+
+      const moderation = await moderateContent({
+        userId,
+        contentType: "story",
+        contentId: null,
+        text: [cleanText, cleanCaption].filter(Boolean).join(" "),
+        imagePath: tempImagePath,
+        metadata: { storyId: story.id, mediaType: type }
+      });
+
+      // Video moderation is not supported by the existing image checks.
+      let moderationStatus = moderation.status || "review";
+
+      if (type === "video" && moderationStatus !== "rejected") {
+        moderationStatus = "review";
+      }
+
+      if (moderationStatus === "review") {
+        await createModerationCase({
+          userId,
+          contentType: "story",
+          contentId: story.id,
+          category: type === "video" ? "video_requires_review" : "story_review",
+          reason: moderation.reason || "Story requires human review."
+        });
+      }
+
+      const updated = await pool.query(
+        `UPDATE stories
+         SET moderation_status = $1,
+             moderation_reason = $2,
+             moderation_metadata = $3::jsonb,
+             moderated_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $4
+         RETURNING id, user_id, media_url, media_type, duration,
+                   caption, text_content, moderation_status,
+                   moderation_reason, created_at, expires_at`,
+        [
+          moderationStatus,
+          moderation.reason || null,
+          JSON.stringify({
+            category: moderation.category || null,
+            score: moderation.score ?? null,
+            mediaType: type
+          }),
+          story.id
+        ]
+      );
+
+      return res.status(201).json({
+        success: true,
+        story: updated.rows[0]
+      });
+
+    } catch (error) {
+      console.error("[STORIES] Publish error:", error);
+
+      return res.status(500).json({
+        success: false,
+        error: "Failed to publish Story."
+      });
+
+    } finally {
+      if (tempImagePath) {
+        try {
+          await fs.promises.unlink(tempImagePath);
+        } catch (cleanupError) {
+          console.error("[STORIES] Temporary file cleanup error:", cleanupError);
+        }
+      }
+    }
+  }
+);
+
+
 // ============================================================
 // NEW LIVESTREAM FEATURE API ROUTES
 // ============================================================
