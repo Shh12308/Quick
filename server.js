@@ -18144,48 +18144,47 @@ const { rows } = await pool.query(
   FROM users u
   JOIN stories s
     ON s.user_id = u.id
-  WHERE
-    (
-      u.id = $1
-      OR EXISTS (
-        SELECT 1
-        FROM follows f
-        WHERE f.follower_id = $1
-          AND f.following_id = u.id
-          AND LOWER(COALESCE(f.status, '')) IN ('accepted', 'active')
-      )
+  
+WHERE
+  (
+    u.id = $1
+    OR EXISTS (
+      SELECT 1
+      FROM follows f
+      WHERE f.follower_id = $1
+        AND f.following_id = u.id
+        AND LOWER(COALESCE(f.status, '')) IN ('accepted', 'active')
     )
-    AND s.is_active = TRUE
-    AND s.expires_at > NOW()
-    AND (
-      s.admin_hidden_until IS NULL
-      OR s.admin_hidden_until <= NOW()
+  )
+  AND s.is_active = TRUE
+  AND s.expires_at > NOW()
+  AND (
+    s.admin_hidden_until IS NULL
+    OR s.admin_hidden_until <= NOW()
+  )
+  AND (
+    u.id = $1
+    OR LOWER(COALESCE(s.visibility, 'private')) = 'public'
+    OR EXISTS (
+      SELECT 1
+      FROM story_members sm
+      WHERE sm.story_id = s.id
+        AND sm.user_id = $1
     )
-    AND (
-  u.id = $1
-
-  OR LOWER(COALESCE(s.visibility, 'private')) = 'public'
-
-  OR EXISTS (
-    SELECT 1
-    FROM story_members sm
-    WHERE sm.story_id = s.id
-      AND sm.user_id = $1
+    OR EXISTS (
+      SELECT 1
+      FROM story_collection_items sci
+      JOIN story_collections sc
+        ON sc.id = sci.collection_id
+      JOIN story_collection_members scm
+        ON scm.story_collection_id = sc.id
+      WHERE sci.story_id = s.id
+        AND scm.user_id = $1
+        AND sc.user_id = s.user_id
+        AND sc.is_active = TRUE
+    )
   )
 
-  OR EXISTS (
-    SELECT 1
-    FROM story_collection_items sci
-    JOIN story_collections sc
-      ON sc.id = sci.collection_id
-    JOIN story_collection_members scm
-      ON scm.story_collection_id = sc.id
-    WHERE sci.story_id = s.id
-      AND scm.user_id = $1
-      AND sc.user_id = s.user_id
-      AND sc.is_active = TRUE
-  )
-)
   GROUP BY
     u.id,
     u.username,
