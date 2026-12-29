@@ -15951,7 +15951,11 @@ app.get(
 // ======================================================
 
 // POST /api/products
-app.post("/api/products", authenticateToken, async (req, res) => {
+app.post(
+  "/api/products",
+  authenticateToken,
+  upload.array("images", 10),
+  async (req, res) => {
   try {
     const {
       name,
