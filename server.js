@@ -18578,11 +18578,76 @@ app.post("/api/channel-rewards", authenticateToken, async (req, res) => {
   }
 });
 
-// ==========================================
-// MUSIC ADS ENDPOINTS
-// ==========================================
+ // GET /api/ads/video — Return active video adverts
+app.get("/api/ads/video", async (req, res) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT
+        id,
+        title,
+        description,
+        image_url AS "imageUrl",
+        media_url AS "mediaUrl",
+        media_type AS "mediaType",
+        duration_seconds AS "durationSeconds",
+        skip_after_seconds AS "skipAfterSeconds",
+        cta_text AS "ctaText",
+        cta_link AS "ctaLink",
+        advertiser,
+        ad_type AS "adType"
+      FROM ads
+      WHERE placement = 'video_player'
+        AND media_type = 'video'
+        AND media_url IS NOT NULL
+        AND is_active = true
+        AND (starts_at IS NULL OR starts_at <= NOW())
+        AND (ends_at IS NULL OR ends_at >= NOW())
+      ORDER BY priority DESC, RANDOM()
+      LIMIT 10
+    `);
 
-// GET /api/ads/music — Return active ads for the music player
+    res.json({ ads: rows });
+  } catch (err) {
+    console.error("Fetch video ads error:", err);
+    res.status(500).json({ error: "Failed to fetch video ads" });
+  }
+});
+
+// GET /api/ads/shorts — Return active Shorts adverts
+app.get("/api/ads/shorts", async (req, res) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT
+        id,
+        title,
+        description,
+        image_url AS "imageUrl",
+        media_url AS "mediaUrl",
+        media_type AS "mediaType",
+        duration_seconds AS "durationSeconds",
+        skip_after_seconds AS "skipAfterSeconds",
+        cta_text AS "ctaText",
+        cta_link AS "ctaLink",
+        advertiser,
+        ad_type AS "adType"
+      FROM ads
+      WHERE placement = 'shorts'
+        AND media_type = 'video'
+        AND media_url IS NOT NULL
+        AND is_active = true
+        AND (starts_at IS NULL OR starts_at <= NOW())
+        AND (ends_at IS NULL OR ends_at >= NOW())
+      ORDER BY priority DESC, RANDOM()
+      LIMIT 10
+    `);
+
+    res.json({ ads: rows });
+  } catch (err) {
+    console.error("Fetch Shorts ads error:", err);
+    res.status(500).json({ error: "Failed to fetch Shorts ads" });
+  }
+});
+
 
 // GET /api/ads/music — Return active music adverts
 app.get("/api/ads/music", async (req, res) => {
