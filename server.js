@@ -18583,25 +18583,40 @@ app.post("/api/channel-rewards", authenticateToken, async (req, res) => {
 // ==========================================
 
 // GET /api/ads/music — Return active ads for the music player
+
+// GET /api/ads/music — Return active music adverts
 app.get("/api/ads/music", async (req, res) => {
   try {
     const { rows } = await pool.query(`
-      SELECT id, title, description, image_url as "imageUrl", cta_text as "ctaText", 
-             cta_link as "ctaLink", advertiser, ad_type as "adType"
-      FROM ads 
-      WHERE placement = 'music_player' 
-        AND is_active = true 
-        AND (starts_at IS NULL OR starts_at <= NOW()) 
+      SELECT
+        id,
+        title,
+        description,
+        image_url AS "imageUrl",
+        COALESCE(media_url, image_url) AS "mediaUrl",
+        COALESCE(media_type, 'image') AS "mediaType",
+        duration_seconds AS "durationSeconds",
+        skip_after_seconds AS "skipAfterSeconds",
+        cta_text AS "ctaText",
+        cta_link AS "ctaLink",
+        advertiser,
+        ad_type AS "adType"
+      FROM ads
+      WHERE placement = 'music_player'
+        AND is_active = true
+        AND (starts_at IS NULL OR starts_at <= NOW())
         AND (ends_at IS NULL OR ends_at >= NOW())
       ORDER BY priority DESC, RANDOM()
       LIMIT 10
     `);
+
     res.json({ ads: rows });
   } catch (err) {
-    console.error("Fetch ads error:", err);
-    res.status(500).json({ error: "Failed to fetch ads" });
+    console.error("Fetch music ads error:", err);
+    res.status(500).json({ error: "Failed to fetch music ads" });
   }
 });
+
 
 // POST /api/ads/impression — Track ad view
 app.post("/api/ads/impression", authenticateToken, async (req, res) => {
