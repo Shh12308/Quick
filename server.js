@@ -19095,6 +19095,133 @@ app.post("/api/livestreams/end/:id", authenticateToken, async (req, res) => {
     });
   }
 });
+
+
+app.post(
+  "/api/admin/ads/video",
+  authenticateToken,
+  adVideoUpload.single("video"),
+  async (req, res) => {
+    let uploadedKey = null;
+
+    try {
+      const isAdmin =
+        req.user?.is_admin === true ||
+        String(req.user?.role || "").toLowerCase() === "admin";
+
+      if (!isAdmin) {
+        return res.status(403).json({
+          error: "Admin access required"
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({
+          error: "Please select a video file."
+        });
+      }
+
+      const title = String(req.body.title || "").trim();
+      const placement = String(
+        req.body.placement || "video_player"
+      );
+
+      if (!title) {
+        return res.status(400).json({
+          error: "Advert title is required."
+        });
+      }
+
+      if (!["video_player", "shorts"].includes(placement)) {
+        return res.status(400).json({
+          error: "Invalid video advert placement."
+        });
+      }
+
+      const duration = req.body.durationSeconds
+        ? Number(req.body.durationSeconds)
+        : null;
+
+      const skipAfter = req.body.skipAfterSeconds
+        ? Number(req.body.skipAfterSeconds)
+        : 5;
+
+      const priority = req.body.priority
+        ? Number(req.body.priority)
+        : 0;
+
+      if (
+        (duration !== null &&
+          (!Number.isInteger(duration) || duration < 1)) ||
+        !Number.isInteger(skipAfter) ||
+        skipAfter < 0 ||
+        !Number.isInteger(priority)
+      ) {
+        return res.status(400).json({
+          error: "Invalid duration, skip time or priority."
+        });
+      }
+
+      const safeName = req.file.originalname
+        .replace(/[^a-zA-Z0-9._-]/g, "_");
+
+      uploadedKey =
+        `ads/${placement}/${uuidv4()}-${safeName}`;
+
+      const uploaded = await uploadBufferToS3(
+        req.file.buffer,
+        uploadedKey,
+        req.file.mimetype
+      );
+
+      const { rows } = await pool.query(
+        `INSERT INTO ads (
+          title,
+          description,
+          advertiser,
+          media_url,
+          media_type,
+          duration_seconds,
+          skip_after_seconds,
+          placement,
+          ad_type,
+          is_active,
+          priority
+        )
+        VALUES ($1, $2, $3, $4, 'video', $5, $6, $7, 'video', true, $8)
+        RETURNING *`,
+        [
+          title,
+          req.body.description || null,
+          req.body.advertiser || null,
+          uploaded.url,
+          duration,
+          skipAfter,
+          placement,
+          priority
+        ]
+      );
+
+      return res.status(201).json({
+        success: true,
+        ad: rows[0]
+      });
+
+    } catch (error) {
+      console.error("Admin video ad upload error:", error);
+
+      if (uploadedKey) {
+        await deleteFromS3(uploadedKey);
+      }
+
+      return res.status(500).json({
+        error: "Failed to upload video advert."
+      });
+    }
+  }
+);
+
+
 // ============================================================
 // SETTINGS & PRIVACY ROUTES
 // ============================================================
