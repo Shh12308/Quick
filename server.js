@@ -37,6 +37,26 @@ import multer from "multer";
 const memoryUpload = multer({
   storage: multer.memoryStorage()
 });
+
+const adVideoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 100 * 1024 * 1024
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = [
+      "video/mp4",
+      "video/webm"
+    ];
+
+    if (!allowedTypes.includes(file.mimetype)) {
+      return cb(new Error("Only MP4 and WebM videos are allowed."));
+    }
+
+    cb(null, true);
+  }
+});
+
 import archiver from 'archiver';
 
 import { 
