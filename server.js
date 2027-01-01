@@ -516,6 +516,38 @@ app.post(
       }
 
       const title = String(req.body.title || "").trim();
+      const allowedCtaTexts = [
+  "Learn More",
+  "Shop Now",
+  "Download",
+  "Sign Up",
+  "Play Now",
+  "Book Now"
+];
+
+const ctaText = String(req.body.ctaText || "Learn More").trim();
+const ctaLink = String(req.body.ctaLink || "").trim();
+
+if (!allowedCtaTexts.includes(ctaText)) {
+  return res.status(400).json({
+    error: "Invalid advert button text."
+  });
+}
+
+if (ctaLink) {
+  try {
+    const parsedUrl = new URL(ctaLink);
+
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+      throw new Error("Invalid protocol");
+    }
+  } catch {
+    return res.status(400).json({
+      error: "Advert destination must be a valid HTTP or HTTPS URL."
+    });
+  }
+}
+      
       const placement = String(
         req.body.placement || "video_player"
       );
