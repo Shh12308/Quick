@@ -597,28 +597,32 @@ if (ctaLink) {
       // Create an inactive advert record first.
       const result = await pool.query(
         `INSERT INTO ads (
-          title,
-          description,
-          advertiser,
-          media_type,
-          duration_seconds,
-          skip_after_seconds,
-          placement,
-          ad_type,
-          is_active,
-          priority
-        )
-        VALUES ($1, $2, $3, 'video', $4, $5, $6, 'video', false, $7)
-        RETURNING id`,
-        [
-          title,
-          req.body.description || null,
-          req.body.advertiser || null,
-          duration,
-          skipAfter,
-          placement,
-          priority
-        ]
+  title,
+  description,
+  advertiser,
+  cta_text,
+  cta_link,
+  media_type,
+  duration_seconds,
+  skip_after_seconds,
+  placement,
+  ad_type,
+  is_active,
+  priority
+)
+VALUES ($1, $2, $3, $4, $5, 'video', $6, $7, $8, 'video', false, $9)
+RETURNING id`,
+[
+  title,
+  req.body.description || null,
+  req.body.advertiser || null,
+  ctaText,
+  ctaLink || null,
+  duration,
+  skipAfter,
+  placement,
+  priority
+]
       );
 
       adId = result.rows[0].id;
