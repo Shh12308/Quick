@@ -202,39 +202,123 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
 // ==========================================
 // MUX WEBHOOK (Raw Body)
 // ==========================================
+
 app.post(
   "/api/webhooks/mux",
   express.raw({ type: "application/json" }),
   async (req, res) => {
-    if (!mux) {
-      return res.status(503).json({ error: "Mux is not configured" });
-    }
-
-    if (!process.env.MUX_WEBHOOK_SECRET) {
+    if (!mux || !process.env.MUX_WEBHOOK_SECRET) {
       return res.status(503).json({
-        error: "Mux webhook secret is not configured"
+        error: "Mux webhook is not configured"
       });
     }
 
+    let event;
+
+    // Verify that the notification genuinely came from Mux.
     try {
-      const event = await mux.webhooks.unwrap(
+      event = await mux.webhooks.unwrap(
         req.body,
         req.headers,
         process.env.MUX_WEBHOOK_SECRET
       );
-
-      console.log("Mux webhook received:", event.type);
-
-      return res.status(200).json({ received: true });
     } catch (error) {
-      console.error("Mux webhook verification failed:", error.message);
+      console.error("Mux signature verification failed:", error.message);
 
       return res.status(401).json({
         error: "Invalid Mux webhook signature"
       });
     }
+
+    try {
+      const asset = event.data || {};
+
+      if (
+        event.type !== "video.asset.ready" &&
+        event.type !== "video.asset.errored"
+      ) {
+        return res.status(200).json({
+          received: true,
+          ignored: true
+        });
+      }
+
+      // The advert ID was attached to the Mux asset as passthrough.
+      const adId = Number(asset.passthrough);
+
+      if (!Number.isSafeInteger(adId) || adId < 1) {
+        console.warn("Mux event has no valid advert ID:", event.id);
+
+        return res.status(200).json({
+          received: true,
+          ignored: true
+        });
+      }
+
+      if (event.type === "video.asset.ready") {
+        const publicPlayback = (asset.playback_ids || []).find(
+          (item) => item.policy === "public"
+        );
+
+        if (!publicPlayback?.id) {
+          throw new Error("Ready Mux asset has no public playback ID.");
+        }
+
+        const playbackUrl =
+          `https://stream.mux.com/${publicPlayback.id}.m3u8`;
+
+        const result = await pool.query(
+          `UPDATE ads
+           SET mux_asset_id = $1,
+               mux_playback_id = $2,
+               media_url = $3,
+               media_type = 'video',
+               is_active = true
+           WHERE id = $4
+             AND mux_upload_id IS NOT NULL
+           RETURNING id`,
+          [
+            asset.id,
+            publicPlayback.id,
+            playbackUrl,
+            adId
+          ]
+        );
+
+        if (result.rowCount === 0) {
+          console.warn("No matching pending advert for Mux asset:", adId);
+        } else {
+          console.log("Mux advert is ready and active:", adId);
+        }
+      }
+
+      if (event.type === "video.asset.errored") {
+        await pool.query(
+          `UPDATE ads
+           SET mux_asset_id = $1,
+               is_active = false,
+               media_url = NULL
+           WHERE id = $2`,
+          [asset.id || null, adId]
+        );
+
+        console.error("Mux advert processing failed:", adId);
+      }
+
+      return res.status(200).json({
+        received: true
+      });
+
+    } catch (error) {
+      console.error("Mux webhook processing failed:", error);
+
+      return res.status(500).json({
+        error: "Mux webhook processing failed"
+      });
+    }
   }
 );
+
 
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
