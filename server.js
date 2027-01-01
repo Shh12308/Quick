@@ -199,6 +199,43 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
   res.send();
 });
 
+// ==========================================
+// MUX WEBHOOK (Raw Body)
+// ==========================================
+app.post(
+  "/api/webhooks/mux",
+  express.raw({ type: "application/json" }),
+  async (req, res) => {
+    if (!mux) {
+      return res.status(503).json({ error: "Mux is not configured" });
+    }
+
+    if (!process.env.MUX_WEBHOOK_SECRET) {
+      return res.status(503).json({
+        error: "Mux webhook secret is not configured"
+      });
+    }
+
+    try {
+      const event = await mux.webhooks.unwrap(
+        req.body,
+        req.headers,
+        process.env.MUX_WEBHOOK_SECRET
+      );
+
+      console.log("Mux webhook received:", event.type);
+
+      return res.status(200).json({ received: true });
+    } catch (error) {
+      console.error("Mux webhook verification failed:", error.message);
+
+      return res.status(401).json({
+        error: "Invalid Mux webhook signature"
+      });
+    }
+  }
+);
+
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
