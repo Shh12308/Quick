@@ -369,6 +369,47 @@ const rows = result.rows;
   }
 };
 
+// Create a secure Mux direct-upload URL for admins
+app.post("/api/admin/mux/direct-upload", authenticateToken, async (req, res) => {
+  try {
+    const isAdmin =
+      req.user?.is_admin === true ||
+      String(req.user?.role || "").toLowerCase() === "admin";
+
+    if (!isAdmin) {
+      return res.status(403).json({
+        error: "Admin access required"
+      });
+    }
+
+    if (!mux) {
+      return res.status(503).json({
+        error: "Mux is not configured"
+      });
+    }
+
+    const upload = await mux.video.uploads.create({
+      cors_origin: "https://mint-za.vercel.app",
+      new_asset_settings: {
+        playback_policies: ["public"],
+        video_quality: "basic"
+      }
+    });
+
+    return res.status(201).json({
+      uploadId: upload.id,
+      uploadUrl: upload.url
+    });
+
+  } catch (error) {
+    console.error("Mux direct upload creation failed:", error);
+
+    return res.status(500).json({
+      error: "Failed to create Mux upload"
+    });
+  }
+});
+
 // ==========================================
 // REDIS & SESSION (SAFE INITIALIZATION)
 // ==========================================
