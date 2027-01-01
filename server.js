@@ -71,6 +71,14 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 dotenv.config();
 
+const mux =
+  process.env.MUX_TOKEN_ID && process.env.MUX_TOKEN_SECRET
+    ? new Mux({
+        tokenId: process.env.MUX_TOKEN_ID,
+        tokenSecret: process.env.MUX_TOKEN_SECRET,
+      })
+    : null;
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
