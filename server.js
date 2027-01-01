@@ -407,45 +407,150 @@ const rows = result.rows;
 };
 
 // Create a secure Mux direct-upload URL for admins
-app.post("/api/admin/mux/direct-upload", authenticateToken, async (req, res) => {
-  try {
-    const isAdmin =
-      req.user?.is_admin === true ||
-      String(req.user?.role || "").toLowerCase() === "admin";
 
-    if (!isAdmin) {
-      return res.status(403).json({
-        error: "Admin access required"
-      });
-    }
+app.post(
+  "/api/admin/mux/direct-upload",
+  authenticateToken,
+  async (req, res) => {
+    let adId = null;
 
-    if (!mux) {
-      return res.status(503).json({
-        error: "Mux is not configured"
-      });
-    }
+    try {
+      const isAdmin =
+        req.user?.is_admin === true ||
+        String(req.user?.role || "").toLowerCase() === "admin";
 
-    const upload = await mux.video.uploads.create({
-      cors_origin: "https://mint-za.vercel.app",
-      new_asset_settings: {
-        playback_policies: ["public"],
-        video_quality: "basic"
+      if (!isAdmin) {
+        return res.status(403).json({
+          error: "Admin access required"
+        });
       }
-    });
 
-    return res.status(201).json({
-      uploadId: upload.id,
-      uploadUrl: upload.url
-    });
+      if (!mux) {
+        return res.status(503).json({
+          error: "Mux is not configured"
+        });
+      }
 
-  } catch (error) {
-    console.error("Mux direct upload creation failed:", error);
+      const title = String(req.body.title || "").trim();
+      const placement = String(
+        req.body.placement || "video_player"
+      );
 
-    return res.status(500).json({
-      error: "Failed to create Mux upload"
-    });
+      if (!title) {
+        return res.status(400).json({
+          error: "Advert title is required."
+        });
+      }
+
+      if (!["video_player", "shorts"].includes(placement)) {
+        return res.status(400).json({
+          error: "Invalid advert placement."
+        });
+      }
+
+      const duration =
+        req.body.durationSeconds === "" ||
+        req.body.durationSeconds == null
+          ? null
+          : Number(req.body.durationSeconds);
+
+      const skipAfter =
+        req.body.skipAfterSeconds == null ||
+        req.body.skipAfterSeconds === ""
+          ? 5
+          : Number(req.body.skipAfterSeconds);
+
+      const priority =
+        req.body.priority == null ||
+        req.body.priority === ""
+          ? 0
+          : Number(req.body.priority);
+
+      if (
+        (duration !== null &&
+          (!Number.isInteger(duration) || duration < 1)) ||
+        !Number.isInteger(skipAfter) ||
+        skipAfter < 0 ||
+        !Number.isInteger(priority)
+      ) {
+        return res.status(400).json({
+          error: "Invalid advert duration, skip time or priority."
+        });
+      }
+
+      // Create an inactive advert record first.
+      const result = await pool.query(
+        `INSERT INTO ads (
+          title,
+          description,
+          advertiser,
+          media_type,
+          duration_seconds,
+          skip_after_seconds,
+          placement,
+          ad_type,
+          is_active,
+          priority
+        )
+        VALUES ($1, $2, $3, 'video', $4, $5, $6, 'video', false, $7)
+        RETURNING id`,
+        [
+          title,
+          req.body.description || null,
+          req.body.advertiser || null,
+          duration,
+          skipAfter,
+          placement,
+          priority
+        ]
+      );
+
+      adId = result.rows[0].id;
+
+      // Create the Mux direct upload.
+      const upload = await mux.video.uploads.create({
+        cors_origin: "https://mint-za.vercel.app",
+        new_asset_settings: {
+          passthrough: String(adId),
+          playback_policies: ["public"],
+          video_quality: "basic"
+        }
+      });
+
+      // Link the Mux upload to the advert.
+      await pool.query(
+        `UPDATE ads
+         SET mux_upload_id = $1
+         WHERE id = $2`,
+        [upload.id, adId]
+      );
+
+      return res.status(201).json({
+        success: true,
+        adId,
+        uploadId: upload.id,
+        uploadUrl: upload.url
+      });
+
+    } catch (error) {
+      console.error("Mux advert upload creation failed:", error);
+
+      if (adId !== null) {
+        await pool.query(
+          "DELETE FROM ads WHERE id = $1",
+          [adId]
+        ).catch((deleteError) => {
+          console.error("Failed to remove pending advert:", deleteError);
+        });
+      }
+
+      return res.status(500).json({
+        error: "Failed to create Mux advert upload."
+      });
+    }
   }
-});
+);
+
 
 // ==========================================
 // REDIS & SESSION (SAFE INITIALIZATION)
